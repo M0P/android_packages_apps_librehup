@@ -363,6 +363,13 @@ impl Worker {
                 }
             }
             WaitAction::Connected(path) => self.project_wirelessly(vehicle, path, inputs),
+            WaitAction::StopProjection => {
+                if self.vehicle_wait.session.is_some()
+                    && let Err(error) = self.coordinator.stop(&mut self.platform)
+                {
+                    self.emit(Event::CompositionFailed(error));
+                }
+            }
             WaitAction::End(end) => {
                 WaitNote::WaitEnded(end).write();
                 self.disarm_safe_mode();

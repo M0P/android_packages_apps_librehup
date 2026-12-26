@@ -836,12 +836,49 @@ fn a_lost_projection_listens_and_the_next_sighting_dials() {
 #[test]
 fn a_projection_that_ends_after_the_link_went_down_ends_the_wait_without_a_pause() {
     let mut wait = projecting(remembered());
-    step(&mut wait, link(Link::Down), &[]);
+    step(&mut wait, link(Link::Down), &[WaitAction::StopProjection]);
 
     let lost = wait.apply(WaitInput::ProjectionEnded(ProjectionEnd::ByPersonOnVehicle));
 
     assert_eq!(lost, [WaitAction::End(WaitEnd::VehicleGone)]);
     assert!(!wait.memory().trip().ended_on_vehicle());
+}
+
+#[test]
+fn losing_the_link_during_a_projection_requests_a_stop_once_and_ends_as_vehicle_gone() {
+    let mut wait = projecting(remembered());
+
+    step(&mut wait, link(Link::Down), &[WaitAction::StopProjection]);
+    assert_eq!(wait.shown(), Some(WaitShown::Projecting));
+    step(&mut wait, link(Link::Down), &[]);
+    step(
+        &mut wait,
+        WaitInput::ProjectionEnded(ProjectionEnd::Lost),
+        &[WaitAction::End(WaitEnd::VehicleGone)],
+    );
+    assert_eq!(wait.shown(), None);
+}
+
+#[test]
+fn a_projection_still_ends_without_another_stop_after_the_link_returns_and_goes_again() {
+    let mut wait = projecting(remembered());
+
+    step(&mut wait, link(Link::Down), &[WaitAction::StopProjection]);
+    step(
+        &mut wait,
+        link(Link::Up),
+        &[WaitAction::Remember(TripEvent::LinkUp)],
+    );
+    step(
+        &mut wait,
+        link(Link::Down),
+        &[WaitAction::Remember(TripEvent::LinkDown)],
+    );
+    step(
+        &mut wait,
+        WaitInput::ProjectionEnded(ProjectionEnd::Lost),
+        &[WaitAction::End(WaitEnd::VehicleGone)],
+    );
 }
 
 #[test]

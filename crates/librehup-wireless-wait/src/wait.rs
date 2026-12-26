@@ -105,6 +105,7 @@ pub enum WaitAction {
     Held { path: WirelessPath, hold: Hold },
     Remember(TripEvent),
     Connected(WirelessPath),
+    StopProjection,
     End(WaitEnd),
 }
 
@@ -155,7 +156,10 @@ enum Phase {
     Resting,
     Searching,
     Owned(Owner),
-    Projecting { ending: Option<WaitEnd> },
+    Projecting {
+        ending: Option<WaitEnd>,
+        stop_requested: bool,
+    },
 }
 
 struct Paths {
@@ -593,6 +597,14 @@ impl VehicleWait {
             self.vehicle_sighted(actions);
         } else {
             self.remember(event, actions);
+            if link == Link::Down
+                && previous != Link::Down
+                && let Phase::Projecting { stop_requested, .. } = &mut self.phase
+                && !*stop_requested
+            {
+                *stop_requested = true;
+                actions.push(WaitAction::StopProjection);
+            }
             self.vehicle_left(actions);
         }
     }
@@ -791,7 +803,7 @@ impl VehicleWait {
                     owner.ending = None;
                 }
             }
-            Phase::Projecting { ending } => {
+            Phase::Projecting { ending, .. } => {
                 if *ending == Some(WaitEnd::BluetoothOff) {
                     *ending = None;
                 }
@@ -823,7 +835,7 @@ impl VehicleWait {
                 self.stop_bluetooth_paths(actions);
                 self.close_listen_server(actions);
             }
-            Phase::Projecting { ending } => {
+            Phase::Projecting { ending, .. } => {
                 *ending = Some(WaitEnd::BluetoothOff);
                 self.stop_bluetooth_paths(actions);
                 self.close_listen_server(actions);
@@ -1102,6 +1114,7 @@ impl VehicleWait {
                 self.search = Search::default();
                 self.phase = Phase::Projecting {
                     ending: owner.ending,
+                    stop_requested: false,
                 };
                 actions.push(WaitAction::Connected(owner.path));
             }
@@ -1170,7 +1183,7 @@ impl VehicleWait {
     }
 
     fn projection_ended(&mut self, end: ProjectionEnd, actions: &mut Vec<WaitAction>) {
-        let Phase::Projecting { ending } = self.phase else {
+        let Phase::Projecting { ending, .. } = self.phase else {
             return;
         };
         self.phase = Phase::Searching;
