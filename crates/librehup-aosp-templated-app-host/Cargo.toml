@@ -10,11 +10,9 @@ license.workspace = true
 [dependencies]
 librehup-templated-apps.workspace = true
 librehup-media-core.workspace = true
+librehup-vehicle-data.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-librehup-vehicle-data.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true

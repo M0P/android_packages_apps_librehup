@@ -20,6 +20,7 @@ rust_library {
         "liblibrehup_card_surfaces",
         "liblibrehup_hosted_windows",
         "liblibrehup_media_core",
+        "liblibrehup_vehicle_data",
         "liblibrehup_shell_model",
         "libserde",
         "libserde_json",

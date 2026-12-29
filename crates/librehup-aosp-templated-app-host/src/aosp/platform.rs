@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
+use jni::objects::{JClass, JObject, JValue};
 use jni::refs::{Global, Reference};
 use jni::sys::{jint, jlong};
-use jni::{Env, JavaVM, bind_java_type};
+use jni::{Env, JavaVM, bind_java_type, jni_sig, jni_str};
 use librehup_aosp_host::{
     ApplicationError, JavaException, call_java, load_app_class, log_warning, with_application,
 };
@@ -65,6 +66,7 @@ bind_java_type! {
         fn drop_speed(),
         fn set_fuel(percent: jdouble),
         fn drop_fuel(),
+        #[expect(clippy::too_many_arguments)]
         fn set_location(
             latitude: jdouble,
             longitude: jdouble,
@@ -95,9 +97,102 @@ impl TemplatedAppsHostId {
     }
 }
 
+const LEGACY_LOCATION_DEX: &[u8] = include_bytes!("../../legacy_location.dex");
+
+struct LocationFix {
+    latitude: f64,
+    longitude: f64,
+    accuracy_meters: f64,
+    heading_degrees: f64,
+    speed_meters_per_second: f64,
+    altitude_meters: f64,
+}
+
+enum LocationDelivery {
+    Current,
+    Legacy(Option<Global<JClass<'static>>>),
+}
+
+impl LocationDelivery {
+    fn set_location(
+        &self,
+        env: &mut Env<'_>,
+        glue: &TemplatedAppsGlue<'static>,
+        fix: &LocationFix,
+    ) -> jni::errors::Result<()> {
+        match self {
+            Self::Current | Self::Legacy(None) => glue.set_location(
+                env,
+                fix.latitude,
+                fix.longitude,
+                fix.accuracy_meters,
+                fix.heading_degrees,
+                fix.speed_meters_per_second,
+                fix.altitude_meters,
+            ),
+            Self::Legacy(Some(class)) => {
+                let _ = env.call_static_method(
+                    class,
+                    jni_str!("post"),
+                    jni_sig!("(Ljava/lang/Object;DDDDDD)V"),
+                    &[
+                        JValue::Object(glue.as_ref()),
+                        JValue::Double(fix.latitude),
+                        JValue::Double(fix.longitude),
+                        JValue::Double(fix.accuracy_meters),
+                        JValue::Double(fix.heading_degrees),
+                        JValue::Double(fix.speed_meters_per_second),
+                        JValue::Double(fix.altitude_meters),
+                    ],
+                )?;
+                Ok(())
+            }
+        }
+    }
+}
+
+fn legacy_location_class(
+    env: &mut Env<'_>,
+    context: &JObject<'_>,
+) -> jni::errors::Result<Global<JClass<'static>>> {
+    let parent = env
+        .call_method(
+            context,
+            jni_str!("getClassLoader"),
+            jni_sig!("()Ljava/lang/ClassLoader;"),
+            &[],
+        )?
+        .l()?;
+    // SAFETY: The byte slice is static memory that lives for the whole process, and the direct
+    // buffer is only handed to the in-memory dex loader for the lifetime of the helper class.
+    let buffer = unsafe {
+        env.new_direct_byte_buffer(
+            LEGACY_LOCATION_DEX.as_ptr().cast_mut(),
+            LEGACY_LOCATION_DEX.len(),
+        )?
+    };
+    let loader = env.new_object(
+        jni_str!("dalvik/system/InMemoryDexClassLoader"),
+        jni_sig!("(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V"),
+        &[JValue::Object(&buffer), JValue::Object(&parent)],
+    )?;
+    let name = env.new_string("org.halogenos.librehup.compat.LegacyLocationDelivery")?;
+    let class = env
+        .call_method(
+            &loader,
+            jni_str!("loadClass"),
+            jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+            &[JValue::Object(&name)],
+        )?
+        .l()?;
+    let class = env.cast_local::<JClass>(class)?;
+    env.new_global_ref(class)
+}
+
 pub struct PlatformTemplatedApps {
     host: TemplatedAppsHostId,
     link: TemplatedAppsLink,
+    location: LocationDelivery,
     open: bool,
 }
 
@@ -123,12 +218,32 @@ impl PlatformTemplatedApps {
         let host = TemplatedAppsHostId::next();
         with_application(|env, context| {
             let glue = TemplatedAppsGlue::new(env, context, host.0)?;
+            let templated_apps =
+                load_app_class(env, jni_str!("org/halogenos/librehup/TemplatedApps"))?;
+            let location = match env.get_method_id(
+                &templated_apps,
+                jni_str!("setLocation"),
+                jni_sig!("(DDDDDD)V"),
+            ) {
+                Ok(_) => LocationDelivery::Current,
+                Err(jni::errors::Error::MethodNotFound { .. }) => {
+                    match legacy_location_class(env, context) {
+                        Ok(class) => LocationDelivery::Legacy(Some(class)),
+                        Err(error) => {
+                            log_warning("cannot prepare the legacy location delivery", &error);
+                            LocationDelivery::Legacy(None)
+                        }
+                    }
+                }
+                Err(error) => return Err(error),
+            };
             Ok(Self {
                 host,
                 link: TemplatedAppsLink {
                     vm: env.get_java_vm()?,
                     glue: Arc::new(env.new_global_ref(glue)?),
                 },
+                location,
                 open: true,
             })
         })
@@ -224,6 +339,7 @@ impl TemplatedAppPlatform for PlatformTemplatedApps {
     }
 
     fn set_vehicle(&mut self, data: &VehicleHardwareData) -> Result<(), Self::Error> {
+        let location = &self.location;
         self.call(|env, glue| {
             match data.meters_per_second() {
                 Some(speed) => glue.set_speed(env, speed)?,
@@ -234,19 +350,26 @@ impl TemplatedAppPlatform for PlatformTemplatedApps {
                 None => glue.drop_fuel(env)?,
             }
             match data.position {
-                Some(position) => glue.set_location(
-                    env,
-                    position.latitude(),
-                    position.longitude(),
-                    position
-                        .accuracy()
-                        .map_or(f64::NAN, |accuracy| accuracy.meters()),
-                    data.heading.map_or(f64::NAN, |heading| heading.degrees()),
-                    data.gps_speed
-                        .or(data.speed)
-                        .map_or(f64::NAN, |speed| speed.meters_per_second()),
-                    data.altitude.map_or(f64::NAN, |altitude| altitude.meters()),
-                )?,
+                Some(position) => {
+                    let fix = LocationFix {
+                        latitude: position.latitude(),
+                        longitude: position.longitude(),
+                        accuracy_meters: position
+                            .accuracy()
+                            .map_or(f64::NAN, librehup_vehicle_data::PositionAccuracy::meters),
+                        heading_degrees: data
+                            .heading
+                            .map_or(f64::NAN, librehup_vehicle_data::Heading::degrees),
+                        speed_meters_per_second: data
+                            .gps_speed
+                            .or(data.speed)
+                            .map_or(f64::NAN, librehup_vehicle_data::Speed::meters_per_second),
+                        altitude_meters: data
+                            .altitude
+                            .map_or(f64::NAN, librehup_vehicle_data::Altitude::meters),
+                    };
+                    location.set_location(env, glue, &fix)?;
+                }
                 None => glue.drop_location(env)?,
             }
             Ok(())
