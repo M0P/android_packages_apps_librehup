@@ -65,8 +65,14 @@ bind_java_type! {
         fn drop_speed(),
         fn set_fuel(percent: jdouble),
         fn drop_fuel(),
-        fn set_location(latitude: jdouble, longitude: jdouble),
-        fn set_location_with_accuracy(latitude: jdouble, longitude: jdouble, meters: jdouble),
+        fn set_location(
+            latitude: jdouble,
+            longitude: jdouble,
+            accuracy_meters: jdouble,
+            heading_degrees: jdouble,
+            speed_meters_per_second: jdouble,
+            altitude_meters: jdouble,
+        ),
         fn drop_location(),
         fn set_display(width_dp: jint, height_dp: jint, density_dpi: jint, night_mode: jboolean),
         fn show_map(session: jlong, surface: android.view.Surface, width: jint, height: jint, dpi: jint),
@@ -228,15 +234,19 @@ impl TemplatedAppPlatform for PlatformTemplatedApps {
                 None => glue.drop_fuel(env)?,
             }
             match data.position {
-                Some(position) => match position.accuracy() {
-                    Some(accuracy) => glue.set_location_with_accuracy(
-                        env,
-                        position.latitude(),
-                        position.longitude(),
-                        accuracy.meters(),
-                    )?,
-                    None => glue.set_location(env, position.latitude(), position.longitude())?,
-                },
+                Some(position) => glue.set_location(
+                    env,
+                    position.latitude(),
+                    position.longitude(),
+                    position
+                        .accuracy()
+                        .map_or(f64::NAN, |accuracy| accuracy.meters()),
+                    data.heading.map_or(f64::NAN, |heading| heading.degrees()),
+                    data.gps_speed
+                        .or(data.speed)
+                        .map_or(f64::NAN, |speed| speed.meters_per_second()),
+                    data.altitude.map_or(f64::NAN, |altitude| altitude.meters()),
+                )?,
                 None => glue.drop_location(env)?,
             }
             Ok(())

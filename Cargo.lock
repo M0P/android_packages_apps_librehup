@@ -2576,6 +2576,7 @@ dependencies = [
  "librehup-media-core",
  "librehup-shell-model",
  "librehup-templated-apps",
+ "librehup-vehicle-data",
  "serde",
  "serde_json",
 ]

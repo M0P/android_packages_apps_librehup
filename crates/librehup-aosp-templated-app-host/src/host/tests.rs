@@ -594,14 +594,55 @@ fn a_toast_ends_after_its_length() {
 #[test]
 fn vehicle_data_reaches_the_platform_once_per_change() {
     let mut hosting = Hosting::with_both_apps();
-    let data = VehicleHardwareData {
-        speed: None,
-        fuel: None,
-        position: None,
-    };
+    let data = VehicleHardwareData::of(&librehup_vehicle_data::VehicleData::default());
     assert!(hosting.host.set_vehicle(data).is_empty());
     assert!(hosting.host.set_vehicle(data).is_empty());
     assert_eq!(hosting.platform.take(), [Call::SetVehicle(data)]);
+}
+
+#[test]
+fn location_details_reach_the_platform_when_the_position_stays()
+-> Result<(), librehup_vehicle_data::InvalidValue> {
+    use librehup_vehicle_data::{Altitude, Heading, Position, Speed, VehicleData};
+
+    let mut hosting = Hosting::with_both_apps();
+    let base = VehicleData {
+        position: Some(Position::new(52.0, 13.0, None)?),
+        heading: Some(Heading::new(90.0)?),
+        gps_speed: Some(Speed::new(36.0)?),
+        altitude: Some(Altitude::new(120.0)?),
+        ..VehicleData::default()
+    };
+    assert!(
+        hosting
+            .host
+            .set_vehicle(VehicleHardwareData::of(&base))
+            .is_empty()
+    );
+    assert_eq!(hosting.platform.take().len(), 1);
+    for changed in [
+        VehicleData {
+            heading: Some(Heading::new(180.0)?),
+            ..base.clone()
+        },
+        VehicleData {
+            gps_speed: Some(Speed::new(72.0)?),
+            ..base.clone()
+        },
+        VehicleData {
+            altitude: Some(Altitude::new(150.0)?),
+            ..base
+        },
+    ] {
+        assert!(
+            hosting
+                .host
+                .set_vehicle(VehicleHardwareData::of(&changed))
+                .is_empty()
+        );
+        assert_eq!(hosting.platform.take().len(), 1);
+    }
+    Ok(())
 }
 
 #[test]

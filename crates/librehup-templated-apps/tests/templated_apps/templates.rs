@@ -5,7 +5,7 @@ use librehup_templated_apps::{
     Header, ItemList, ListContent, ListTemplate, Loadable, RowToggle, SearchTemplate, Template,
     TemplateKind, VehicleHardwareData, ZonedTime,
 };
-use librehup_vehicle_data::{InvalidValue, Speed, VehicleData};
+use librehup_vehicle_data::{Altitude, Heading, InvalidValue, Position, Speed, VehicleData};
 
 use crate::fixtures::{list, message, navigation, pane, rows};
 
@@ -93,6 +93,38 @@ fn the_vehicle_hands_its_speed_to_the_apps() -> Result<(), InvalidValue> {
     };
     let hardware = VehicleHardwareData::of(&data);
     assert_eq!(hardware.meters_per_second(), Some(10.0));
+    Ok(())
+}
+
+#[test]
+fn the_vehicle_hands_its_heading_speed_and_altitude_to_the_apps() -> Result<(), InvalidValue> {
+    let data = VehicleData {
+        position: Some(Position::new(52.0, 13.0, None)?),
+        heading: Some(Heading::new(90.0)?),
+        gps_speed: Some(Speed::new(36.0)?),
+        altitude: Some(Altitude::new(120.0)?),
+        ..VehicleData::default()
+    };
+    let hardware = VehicleHardwareData::of(&data);
+    assert_eq!(hardware.position, data.position);
+    assert_eq!(hardware.heading, data.heading);
+    assert_eq!(hardware.gps_speed, data.gps_speed);
+    assert_eq!(hardware.altitude, data.altitude);
+    let heading = VehicleData {
+        heading: Some(Heading::new(180.0)?),
+        ..data.clone()
+    };
+    assert_ne!(hardware, VehicleHardwareData::of(&heading));
+    let speed = VehicleData {
+        gps_speed: Some(Speed::new(72.0)?),
+        ..data.clone()
+    };
+    assert_ne!(hardware, VehicleHardwareData::of(&speed));
+    let altitude = VehicleData {
+        altitude: Some(Altitude::new(150.0)?),
+        ..data
+    };
+    assert_ne!(hardware, VehicleHardwareData::of(&altitude));
     Ok(())
 }
 

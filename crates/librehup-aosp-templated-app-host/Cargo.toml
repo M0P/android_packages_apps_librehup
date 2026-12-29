@@ -13,6 +13,9 @@ librehup-media-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+librehup-vehicle-data.workspace = true
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true
 lavashell-aosp.workspace = true

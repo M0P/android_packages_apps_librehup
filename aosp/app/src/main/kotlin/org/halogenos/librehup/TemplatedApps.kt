@@ -182,11 +182,23 @@ internal class TemplatedApps(private val context: Context, hostId: Long) {
 
     fun dropFuel() = post { hardware.setFuel(null) }
 
-    fun setLocation(latitude: Double, longitude: Double) =
-        post { hardware.setLocation(latitude, longitude, accuracyMeters = null) }
-
-    fun setLocationWithAccuracy(latitude: Double, longitude: Double, meters: Double) =
-        post { hardware.setLocation(latitude, longitude, accuracyMeters = meters) }
+    fun setLocation(
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Double,
+        headingDegrees: Double,
+        speedMetersPerSecond: Double,
+        altitudeMeters: Double,
+    ) = post {
+        hardware.setLocation(
+            latitude,
+            longitude,
+            accuracyMeters,
+            headingDegrees,
+            speedMetersPerSecond,
+            altitudeMeters,
+        )
+    }
 
     fun dropLocation() = post { hardware.dropLocation() }
 

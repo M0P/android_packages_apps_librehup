@@ -88,12 +88,22 @@ internal class VehicleHardware {
         publish(VehicleReading.EnergyLevel)
     }
 
-    fun setLocation(latitude: Double, longitude: Double, accuracyMeters: Double?) {
+    fun setLocation(
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Double,
+        headingDegrees: Double,
+        speedMetersPerSecond: Double,
+        altitudeMeters: Double,
+    ) {
         val now = SystemClock.elapsedRealtime()
         val fix = Location("vehicle").apply {
             this.latitude = latitude
             this.longitude = longitude
-            accuracyMeters?.let { accuracy = it.toFloat() }
+            if (!accuracyMeters.isNaN()) accuracy = accuracyMeters.toFloat()
+            if (!headingDegrees.isNaN()) bearing = headingDegrees.toFloat()
+            if (!speedMetersPerSecond.isNaN()) speed = speedMetersPerSecond.toFloat()
+            if (!altitudeMeters.isNaN()) altitude = altitudeMeters
             elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
             time = System.currentTimeMillis()
         }
