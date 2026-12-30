@@ -66,15 +66,6 @@ bind_java_type! {
         fn drop_speed(),
         fn set_fuel(percent: jdouble),
         fn drop_fuel(),
-        #[expect(clippy::too_many_arguments)]
-        fn set_location(
-            latitude: jdouble,
-            longitude: jdouble,
-            accuracy_meters: jdouble,
-            heading_degrees: jdouble,
-            speed_meters_per_second: jdouble,
-            altitude_meters: jdouble,
-        ),
         fn drop_location(),
         fn set_display(width_dp: jint, height_dp: jint, density_dpi: jint, night_mode: jboolean),
         fn show_map(session: jlong, surface: android.view.Surface, width: jint, height: jint, dpi: jint),
@@ -121,15 +112,23 @@ impl LocationDelivery {
         fix: &LocationFix,
     ) -> jni::errors::Result<()> {
         match self {
-            Self::Current | Self::Legacy(None) => glue.set_location(
-                env,
-                fix.latitude,
-                fix.longitude,
-                fix.accuracy_meters,
-                fix.heading_degrees,
-                fix.speed_meters_per_second,
-                fix.altitude_meters,
-            ),
+            Self::Current => {
+                let glue: &JObject<'_> = glue.as_ref();
+                let _ = env.call_method(
+                    glue,
+                    jni_str!("setLocation"),
+                    jni_sig!("(DDDDDD)V"),
+                    &[
+                        JValue::Double(fix.latitude),
+                        JValue::Double(fix.longitude),
+                        JValue::Double(fix.accuracy_meters),
+                        JValue::Double(fix.heading_degrees),
+                        JValue::Double(fix.speed_meters_per_second),
+                        JValue::Double(fix.altitude_meters),
+                    ],
+                )?;
+                Ok(())
+            }
             Self::Legacy(Some(class)) => {
                 let _ = env.call_static_method(
                     class,
@@ -147,6 +146,7 @@ impl LocationDelivery {
                 )?;
                 Ok(())
             }
+            Self::Legacy(None) => Ok(()),
         }
     }
 }
