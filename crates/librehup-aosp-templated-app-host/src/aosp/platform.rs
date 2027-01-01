@@ -218,8 +218,7 @@ impl PlatformTemplatedApps {
         let host = TemplatedAppsHostId::next();
         with_application(|env, context| {
             let glue = TemplatedAppsGlue::new(env, context, host.0)?;
-            let templated_apps =
-                load_app_class(env, jni_str!("org/halogenos/librehup/TemplatedApps"))?;
+            let templated_apps = load_app_class(env, &TemplatedAppsGlue::class_name())?;
             let location = match env.get_method_id(
                 &templated_apps,
                 jni_str!("setLocation"),
